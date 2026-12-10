@@ -1,36 +1,71 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# OmniBook AI（定制阅读本生成器）
 
-## Getting Started
+全龄段高定级 AI 定制阅读本生成引擎。本地 FastAPI + Next.js，推理与生图走云端免费层网关（零本地模型权重）。
 
-First, run the development server:
+权威规格见 [`产品与系统规格.md`](./产品与系统规格.md)（SPEC v2.0）。  
+**Milestone 1–4 已落地**（Mock 模式可全链路跑通；后端 pytest **19 passed**）。
+
+## 架构红线
+
+1. **文先图后** — 全书正文定稿后才生图  
+2. **双模式** — `PICTURE_BOOK` / `GRADED_READER` 隔离  
+3. **主角定妆照锚定** — 内页插画必须带参考图  
+4. **确定性难度门控** — `textstat` + 词表，不只靠 LLM  
+5. **人机断点** — 大纲确认、定妆照锁定  
+6. **零本地模型** — 仅云端 API + Mock 模式  
+
+## 快速启动（本地）
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# 后端
+cd backend
+source .venv/bin/activate   # 或 python3.12 -m venv .venv && pip install -r requirements.txt
+playwright install chromium # 首次 PDF 导出需要
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+# 前端（另开终端）
+cd frontend
+npm install && npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- API Docs: http://localhost:8000/docs  
+- App: http://localhost:3000  
+- 复制 [`.env.example`](./.env.example) → `.env`（默认 `USE_MOCK_AI=true`）
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deploy on Render（公开访问）
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+仓库根目录已有 [`render.yaml`](./render.yaml) Blueprint（免费 Web Service ×2：`omnibook-api` + `omnibook-web`）。
 
-## Learn More
+1. 把本仓库推到 **公开** GitHub repo  
+2. 打开 [Render Blueprints](https://dashboard.render.com/blueprints) → **New Blueprint Instance** → 选该 repo  
+3. Apply → 等待两台服务 build 完成  
+4. 前端 URL：`https://omnibook-web.onrender.com`（以 Dashboard 实际域名为准）  
+5. 免费实例闲置约 15 分钟会休眠，首次访问需等 ~1 分钟冷启动  
 
-To learn more about Next.js, take a look at the following resources:
+`NEXT_PUBLIC_API_BASE` 会自动指向 API 服务的 `RENDER_EXTERNAL_URL`。CORS 已允许 `*.onrender.com`。
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## 产品流
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+`/` 向导 → `/outline/[job_id]` → 正文生成 → `/character/[job_id]` → `/book/[job_id]` → 导出 PDF  
 
-## Deploy on Vercel
+离线演示：`/book/demo-picture-001`、`/book/demo-graded-001`、`/print/demo-graded-001`
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## 主要 API
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Method | Path | 说明 |
+|--------|------|------|
+| POST | `/api/books` | 创建 / 一键 onboarding |
+| GET/PUT | `/api/books/{id}/outline` | 大纲 HITL |
+| POST | `/api/books/{id}/outline/confirm` | 确认大纲 → 文本循环 |
+| POST | `/api/books/{id}/anchor/confirm` | 锁定定妆照 → 插画 |
+| POST | `/api/books/{id}/illustrations/redraw` | 单图重绘 |
+| POST | `/api/books/{id}/export-pdf` | Playwright 导出 PDF |
+| GET | `/books/{id}/...` | 静态插画 / PDF |
+
+```bash
+cd backend && .venv/bin/pytest -q
+```
+
+## 状态机（SPEC §4）
+
+`ONBOARDING_Q&A` → `OUTLINE_GENERATION` → `AWAITING_OUTLINE_CONFIRM` → `TEXT_GENERATION_LOOP` → `CHARACTER_ANCHOR_GEN` → `AWAITING_ANCHOR_CONFIRM` → `ILLUSTRATION_BATCH_GEN` → `INTERACTIVE_PREVIEW_EDIT` → `PDF_COMPILATION`

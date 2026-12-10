@@ -1,0 +1,4 @@
+# Linguistic QA / Deterministic NLP Engine dependencies
+textstat>=0.7.3
+pydantic>=2.0
+pytest>=7.0

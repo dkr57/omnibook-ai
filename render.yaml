@@ -1,0 +1,45 @@
+# OmniBook AI — Render Blueprint (free tier)
+# Dashboard: New → Blueprint → connect this repo
+# https://dashboard.render.com/blueprints
+
+services:
+  - type: web
+    name: omnibook-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: USE_MOCK_AI
+        value: "true"
+      - key: DATABASE_URL
+        value: sqlite+aiosqlite:///./omnibook.db
+      - key: RATE_LIMIT_INTERVAL_SEC
+        value: "3"
+      - key: PUBLIC_BOOKS_DIR
+        value: /opt/render/project/src/public/books
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+
+  - type: web
+    name: omnibook-web
+    runtime: node
+    plan: free
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "20.18.0"
+      - key: NEXT_PUBLIC_API_BASE
+        fromService:
+          name: omnibook-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: NEXT_PUBLIC_API_BASE_URL
+        fromService:
+          name: omnibook-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL

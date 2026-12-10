@@ -1,8 +1,9 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
 # dependencies
-/node_modules
-/.pnp
+node_modules/
+frontend/node_modules/
+backend/.venv/
+.venv/
+.pnp
 .pnp.*
 .yarn/*
 !.yarn/patches
@@ -11,11 +12,16 @@
 !.yarn/versions
 
 # testing
-/coverage
+coverage/
+backend/.pytest_cache/
+**/__pycache__/
+*.py[cod]
 
 # next.js
-/.next/
-/out/
+frontend/.next/
+frontend/out/
+.next/
+out/
 
 # production
 /build
@@ -30,12 +36,21 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# env files
+.env
+.env.*
+!.env.example
+!frontend/.env.example
+!backend/.env.example
 
-# vercel
+# vercel / render local
 .vercel
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts
+
+# local sqlite + generated books
+*.db
+backend/omnibook.db
+public/books/**
+!public/books/.gitkeep

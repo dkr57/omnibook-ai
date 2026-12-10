@@ -1,0 +1,167 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Cool stone paper + deep blue-ink — bookish, not cream/terracotta or purple cliché */
+  --ink: #16232e;
+  --ink-soft: #2a3a48;
+  --ink-muted: #5c6b78;
+  --ink-faint: #8a97a3;
+  --cream: #eef1f0;
+  --cream-soft: #f4f6f5;
+  --paper: #eef1f0;
+  --paper-deep: #e2e7e5;
+  --paper-raised: #f7f8f7;
+  --paper-line: #cfd6d3;
+  --surface: #f7f8f7;
+  --border: #cfd6d3;
+  --moss: #3a5a40;
+  --moss-deep: #274032;
+  --moss-mist: #d7e4d9;
+  --teal: #2a7a6e;
+  --teal-deep: #1d5c53;
+  --teal-soft: #d8ebe6;
+  --teal-muted: #7aada3;
+  --lexile-target: #5b8fa8;
+  --lexile-out: #c4a35a;
+  --target: #5b8fa8;
+  --out-of-level: #c4a35a;
+  --background: var(--paper);
+  --foreground: var(--ink);
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    @apply min-h-dvh bg-paper text-ink font-sans antialiased;
+    background-image:
+      radial-gradient(ellipse at 18% -5%, rgba(42, 122, 110, 0.14), transparent 48%),
+      radial-gradient(ellipse at 92% 12%, rgba(91, 143, 168, 0.12), transparent 42%),
+      linear-gradient(180deg, #e8eeec 0%, var(--paper) 42%, #e4ebe8 100%);
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--teal) 28%, white);
+    color: var(--ink);
+  }
+}
+
+@layer components {
+  .vocab-target {
+    @apply underline decoration-2 underline-offset-4;
+    text-decoration-color: color-mix(in srgb, var(--lexile-target) 70%, transparent);
+    background: color-mix(in srgb, var(--lexile-target) 12%, transparent);
+  }
+
+  .vocab-out {
+    @apply underline decoration-dashed decoration-2 underline-offset-4;
+    text-decoration-color: color-mix(in srgb, var(--lexile-out) 80%, transparent);
+    background: color-mix(in srgb, var(--lexile-out) 14%, transparent);
+  }
+
+  .surface-card {
+    @apply rounded-2xl border border-paper-line bg-paper-raised shadow-card;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-moss px-5 py-2.5
+      text-sm font-semibold text-paper-raised transition
+      hover:bg-moss-deep focus-visible:outline focus-visible:outline-2
+      focus-visible:outline-offset-2 focus-visible:outline-moss disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-paper-line
+      bg-paper-raised px-4 py-2.5 text-sm font-medium text-ink-soft transition
+      hover:bg-paper focus-visible:outline
+      focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-moss;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.45s ease-out both;
+}
+
+/* Print / Playwright PDF — SPEC §5.3 */
+@page {
+  size: A4;
+  margin: 18mm 16mm 20mm 16mm;
+
+  @bottom-center {
+    content: counter(page);
+    font-size: 9pt;
+    color: #5c6b78;
+  }
+}
+
+@page :first {
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    background: white !important;
+    background-image: none !important;
+    color: #16232e !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-route,
+  .print-root {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .print-page {
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .print-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .print-cover,
+  .print-back {
+    break-before: auto;
+  }
+
+  .break-inside-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  a[href]::after {
+    content: none !important;
+  }
+}

@@ -1,0 +1,33 @@
+"""Backward-compatible re-export — canonical module is `app.services.state_machine`."""
+
+from app.services.state_machine import *  # noqa: F403
+from app.services.state_machine import (  # noqa: F401
+    ILLUSTRATION_STATES,
+    InvalidTransitionError,
+    JobNotFoundError,
+    TextFirstViolationError,
+    assert_text_first_gate,
+    can_transition,
+    chapters_all_approved,
+    confirm_anchor,
+    confirm_outline,
+    create_book_from_onboarding,
+    create_job,
+    export_pdf,
+    get_job,
+    get_outline,
+    job_to_payload,
+    job_to_status_dict,
+    list_chapters,
+    list_events,
+    parse_block_id,
+    pdf_public_url,
+    redraw_illustration,
+    regenerate_anchor,
+    rewrite_block,
+    start_illustration_batch,
+    submit_onboarding,
+    sync_chapter_records,
+    transition,
+    update_outline,
+)
