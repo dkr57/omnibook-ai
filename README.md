@@ -39,7 +39,10 @@ npm install && npm run dev
 1. 公开仓库已就绪：https://github.com/dkr57/omnibook-ai  
 2. 打开 [Render Blueprints](https://dashboard.render.com/blueprints) → **New Blueprint Instance** → 选 `dkr57/omnibook-ai`  
 3. Apply → 等待两台服务 build 完成  
-4. 前端 URL：`https://omnibook-web.onrender.com`（以 Dashboard 实际域名为准）  
+4. **已部署公开地址：**
+   - 前端：https://omnibook-web-atqp.onrender.com  
+   - API：https://omnibook-api-atqp.onrender.com  
+   - API Docs：https://omnibook-api-atqp.onrender.com/docs  
 5. 免费实例闲置约 15 分钟会休眠，首次访问需等 ~1 分钟冷启动  
 
 `NEXT_PUBLIC_API_BASE` 会自动指向 API 服务的 `RENDER_EXTERNAL_URL`。CORS 已允许 `*.onrender.com`。
