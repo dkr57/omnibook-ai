@@ -431,7 +431,7 @@ export function modeBadgeLabel(
   lexile: number | null,
 ): string {
   const modeLabel =
-    mode === "PICTURE_BOOK" ? "PICTURE BOOK" : "GRADED READER";
+    mode === "PICTURE_BOOK" ? "沉浸全幅绘本版" : "学术双栏精读版";
   if (!config) return modeLabel;
   const lex =
     lexile != null ? `实测 Lexile ${lexile}L` : "实测 Lexile —";

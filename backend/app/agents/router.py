@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Optional
 
 from app.agents.base import GatewayBackedAgent
 from app.schemas import BookConfig, OnboardingAnswers
+
+
+def character_seed_for(job_id: str) -> int:
+    """Stable 31-bit seed so Pollinations keeps the same character across pages."""
+    digest = hashlib.sha256(job_id.encode("utf-8")).hexdigest()
+    return int(digest[:8], 16) % (2**31)
 
 
 # CEFR → approximate Lexile band (SPEC Agent 1)
@@ -87,4 +94,5 @@ class RouterAgent(GatewayBackedAgent):
             character_profile=answers.character_profile,
             art_style=answers.art_style,
             target_pages=answers.target_pages,
+            character_seed=character_seed_for(job_id),
         )

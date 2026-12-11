@@ -1,48 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { Loader2, Server, WifiOff } from "lucide-react";
-import { api, getApiBase } from "@/lib/api";
+import {
+  useBackendWake,
+  type BackendWakeStatus,
+} from "@/lib/useBackendWake";
 
-type WakeState = "checking" | "ready" | "waking" | "offline";
+type Props = {
+  /** Optional external wake status (share one hook with the wizard). */
+  status?: BackendWakeStatus;
+};
 
 /**
- * On homepage mount, ping the Render API `/health` to wake a free-tier sleep.
- * Shows a friendly banner while the backend cold-starts (~30–60s).
+ * Friendly cold-start banner. Hidden when backend is already warm.
  */
-export function ApiWakeBanner() {
-  const [state, setState] = useState<WakeState>("checking");
-  const [detail, setDetail] = useState<string>("");
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    let cancelled = false;
-
-    (async () => {
-      setState("waking");
-      setDetail(`正在唤醒后端 ${getApiBase()} …`);
-      const result = await api.wakeBackend({
-        timeoutMs: 90_000,
-        signal: ctrl.signal,
-      });
-      if (cancelled) return;
-      if (result.ok) {
-        setState("ready");
-        setDetail(result.cold ? "后端已就绪（刚完成冷启动）" : "后端在线");
-      } else {
-        setState("offline");
-        setDetail(
-          result.detail ||
-            "后端暂时不可用 — 仍可离线演示；提交表单时会自动重试",
-        );
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      ctrl.abort();
-    };
-  }, []);
+export function ApiWakeBanner({ status: external }: Props) {
+  const internal = useBackendWake();
+  const status = external ?? internal;
+  const { state, detail } = status;
 
   if (state === "ready" && !detail.includes("冷启动")) {
     return null;
@@ -57,7 +32,7 @@ export function ApiWakeBanner() {
 
   return (
     <div
-      className={`mx-auto flex w-full max-w-3xl items-center gap-3 rounded-2xl border px-4 py-3 text-sm shadow-sm backdrop-blur ${tone}`}
+      className={`flex w-full items-center gap-3 rounded-2xl border px-4 py-3 text-sm shadow-sm backdrop-blur ${tone}`}
       role="status"
       aria-live="polite"
     >

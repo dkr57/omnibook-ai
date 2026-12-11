@@ -7,9 +7,12 @@ import {
   ArrowRight,
   BookOpen,
   GraduationCap,
+  Loader2,
   Sparkles,
 } from "lucide-react";
+import { ApiWakeBanner } from "@/components/ApiWakeBanner";
 import { api, pollJobStatus } from "@/lib/api";
+import { audienceLabel, renderModeLabel } from "@/lib/mode-labels";
 import {
   BLIND_SENTENCES,
   CEFR_HINT_CARDS,
@@ -27,6 +30,8 @@ import {
   type OnboardingDraft,
   type TargetAudience,
 } from "@/lib/types";
+import { useBackendWake } from "@/lib/useBackendWake";
+import { DemoBookShortcuts } from "./DemoBookShortcuts";
 import { JobProgressPanel } from "./JobProgressPanel";
 
 /**
@@ -90,6 +95,7 @@ function stepsForBranch(branch: OnboardingBranch | null): {
 
 export function OnboardingWizard() {
   const router = useRouter();
+  const wake = useBackendWake();
   const [step, setStep] = useState<StepId>("audience");
   const [draft, setDraft] = useState<OnboardingDraft>(initialDraft);
   const [submitting, setSubmitting] = useState(false);
@@ -100,7 +106,8 @@ export function OnboardingWizard() {
   const [offline, setOffline] = useState(false);
 
   const steps = useMemo(() => stepsForBranch(draft.branch), [draft.branch]);
-  const stepIndex = steps.findIndex((s) => s.id === step);
+  const stepIndex = Math.max(0, steps.findIndex((s) => s.id === step));
+  const isFirstStep = stepIndex <= 0;
 
   const canContinue = useMemo(() => {
     switch (step) {
@@ -234,7 +241,7 @@ export function OnboardingWizard() {
   // Brief in-place progress while waiting to navigate
   if (jobId && jobState && (submitting || handoff)) {
     return (
-      <Shell>
+      <Shell wake={wake}>
         <JobProgressPanel
           jobId={jobId}
           state={jobState}
@@ -249,24 +256,26 @@ export function OnboardingWizard() {
   }
 
   return (
-    <Shell>
-      <div className="mb-8 max-w-xl animate-fade-up">
+    <Shell wake={wake}>
+      <div className="mb-8 max-w-2xl animate-fade-up">
         <p className="font-display text-2xl font-medium leading-snug text-ink text-balance sm:text-3xl">
           告诉我读者是谁，我们生成一本刚好合适的书。
         </p>
         <p className="mt-3 text-sm leading-relaxed text-ink-muted">
           分步卡片问答 · 幼龄绘本与学术精读双路由隔离
         </p>
+        <DemoBookShortcuts />
       </div>
 
-      <ol className="mb-8 flex flex-wrap gap-2">
+      {/* list-none prevents browser &lt;ol&gt; markers doubling our manual index */}
+      <ol className="mb-8 flex list-none flex-wrap gap-2 p-0">
         {steps.map((s, i) => {
           const active = s.id === step;
           const done = i < stepIndex;
           return (
             <li
               key={s.id}
-              className={`rounded-full px-3 py-1 text-xs font-semibold tracking-wide transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold tracking-wide transition ${
                 active
                   ? "bg-moss text-paper-raised"
                   : done
@@ -274,7 +283,17 @@ export function OnboardingWizard() {
                     : "bg-paper-raised/80 text-ink-muted ring-1 ring-paper-line"
               }`}
             >
-              {i + 1}. {s.label}
+              <span
+                className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] ${
+                  active
+                    ? "bg-paper-raised/25"
+                    : "bg-paper-raised/90 text-ink-muted"
+                }`}
+                aria-hidden
+              >
+                {i + 1}
+              </span>
+              {s.label}
             </li>
           );
         })}
@@ -292,14 +311,14 @@ export function OnboardingWizard() {
                 selected={draft.branch === "picture_book"}
                 icon={<BookOpen className="h-5 w-5" />}
                 title="幼龄儿童 / 小学低年级"
-                description="PICTURE_BOOK · 大图跨页、亲子互动、严格控词"
+                description="沉浸全幅绘本版 · 大图跨页、亲子互动、严格控词"
                 onClick={() => selectBranch("picture_book", "preschool")}
               />
               <BranchCard
                 selected={draft.branch === "graded_reader"}
                 icon={<GraduationCap className="h-5 w-5" />}
                 title="初高中 / 四六级 / 雅思"
-                description="GRADED_READER · 侧栏生词、语法拆解、章节自测"
+                description="学术双栏精读版 · 侧栏生词、语法拆解、章节自测"
                 onClick={() => selectBranch("graded_reader", "high_school")}
               />
             </div>
@@ -677,14 +696,17 @@ export function OnboardingWizard() {
             />
             <dl className="grid gap-3 rounded-2xl bg-paper p-4 text-sm ring-1 ring-paper-line sm:grid-cols-2">
               <ReviewRow
-                label="路由"
-                value={
+                label="版式"
+                value={renderModeLabel(
                   draft.branch === "picture_book"
                     ? "PICTURE_BOOK"
-                    : "GRADED_READER"
-                }
+                    : "GRADED_READER",
+                )}
               />
-              <ReviewRow label="读者" value={draft.target_audience ?? "—"} />
+              <ReviewRow
+                label="读者"
+                value={audienceLabel(draft.target_audience)}
+              />
               <ReviewRow
                 label="水平"
                 value={
@@ -731,35 +753,61 @@ export function OnboardingWizard() {
             <button
               type="button"
               className="btn-primary w-full sm:w-auto"
-              disabled={submitting || !canContinue}
+              disabled={submitting || !canContinue || wake.waking}
               onClick={handleSubmit}
+              title={
+                wake.waking ? "后端冷启动中，请稍候再生成" : undefined
+              }
             >
-              <Sparkles className="h-4 w-4" />
-              {submitting ? "提交中…" : "开始生成大纲"}
+              {wake.waking ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
+              {submitting
+                ? "提交中…"
+                : wake.waking
+                  ? "等待后端唤醒…"
+                  : "开始生成大纲"}
             </button>
+            {wake.waking ? (
+              <p className="text-xs text-ink-muted">{wake.detail}</p>
+            ) : null}
           </div>
         )}
 
         <div className="mt-8 flex items-center justify-between border-t border-paper-line pt-6">
-          <button
-            type="button"
-            className="btn-ghost"
-            onClick={goBack}
-            disabled={stepIndex <= 0 || submitting}
-          >
-            <ArrowLeft className="h-4 w-4" />
-            上一步
-          </button>
-          {step !== "review" && (
+          {isFirstStep ? (
+            <span className="text-xs text-ink-muted">第 1 步 · 选择读者</span>
+          ) : (
             <button
               type="button"
-              className="btn-primary"
-              onClick={goNext}
-              disabled={!canContinue}
+              className="btn-ghost"
+              onClick={goBack}
+              disabled={submitting}
             >
-              下一步
-              <ArrowRight className="h-4 w-4" />
+              <ArrowLeft className="h-4 w-4" />
+              上一步
             </button>
+          )}
+          {step !== "review" && (
+            <div className="flex flex-col items-end gap-1">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={goNext}
+                disabled={!canContinue}
+              >
+                下一步
+                <ArrowRight className="h-4 w-4" />
+              </button>
+              {wake.waking ? (
+                <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  后端唤醒中，可继续填表
+                </span>
+              ) : null}
+            </div>
           )}
         </div>
       </section>
@@ -767,7 +815,13 @@ export function OnboardingWizard() {
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({
+  children,
+  wake,
+}: {
+  children: React.ReactNode;
+  wake?: ReturnType<typeof useBackendWake>;
+}) {
   return (
     <div className="relative min-h-dvh overflow-hidden bg-paper-grain">
       <div
@@ -787,7 +841,12 @@ function Shell({ children }: { children: React.ReactNode }) {
           定制阅读本生成器
         </p>
       </header>
-      <main className="relative mx-auto max-w-5xl px-6 pb-16 pt-6">
+      <main className="relative mx-auto max-w-5xl px-6 pb-16 pt-4">
+        {wake ? (
+          <div className="mb-5">
+            <ApiWakeBanner status={wake} />
+          </div>
+        ) : null}
         {children}
       </main>
     </div>

@@ -102,6 +102,8 @@ class BookConfig(BaseModel):
     character_profile: str
     art_style: str
     target_pages: int = Field(default=8, ge=4, le=40)
+    # Stable Pollinations seed for cross-page character consistency (zero-cost path)
+    character_seed: Optional[int] = None
 
     @field_validator("render_mode", mode="before")
     @classmethod

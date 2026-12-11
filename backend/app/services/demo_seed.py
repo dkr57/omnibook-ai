@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.agents.router import character_seed_for
 from app.models import BookJob, ChapterRecord, JobEvent, utcnow
 from app.schemas import JobState
 
@@ -118,6 +119,7 @@ def _picture_payload(books_root: Path) -> dict:
             ),
             "art_style": "水彩手绘童书风",
             "target_pages": 12,
+            "character_seed": character_seed_for(job_id),
         },
         "outline": {
             "book_title": "Luna's Soft Night Path",
@@ -279,6 +281,7 @@ def _graded_payload(books_root: Path) -> dict:
             "character_profile": "A thoughtful young researcher exploring coastal archives",
             "art_style": "极简扁平学术插画",
             "target_pages": 16,
+            "character_seed": character_seed_for(job_id),
         },
         "outline": {
             "book_title": "Salt and Signal",

@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from app.agents.base import GatewayBackedAgent
 from app.agents.narrative_architect import _split_character
+from app.agents.router import character_seed_for
 from app.config import get_settings
 from app.prompts import build_character_sheet_prompt, build_scene_to_image_prompt
 from app.schemas import BookConfig, ChapterContent, IllustrationAsset
@@ -20,6 +21,15 @@ from app.schemas import BookConfig, ChapterContent, IllustrationAsset
 
 class ArtDirectorAgent(GatewayBackedAgent):
     """Generate character-sheet prompts/images and per-block illustration assets."""
+
+    def _seed(self, config: BookConfig, job_id: str) -> int:
+        if config.character_seed is not None:
+            return int(config.character_seed)
+        return character_seed_for(job_id)
+
+    def _character_lock(self, config: BookConfig) -> str:
+        name, desc = _split_character(config.character_profile)
+        return f"{name}: {desc}. Art style: {config.art_style}"
 
     async def build_character_sheet_prompts(
         self, config: BookConfig
@@ -63,6 +73,8 @@ class ArtDirectorAgent(GatewayBackedAgent):
             out,
             negative_prompt=prompts.get("negative_prompt", ""),
             redraw_salt=f"anchor-{uuid4().hex[:8]}",
+            character_seed=self._seed(config, job_id),
+            character_lock=self._character_lock(config),
         )
 
     async def build_scene_prompts(
@@ -109,33 +121,43 @@ class ArtDirectorAgent(GatewayBackedAgent):
         output_path: Path,
         reference_image_path: str,
         redraw_salt: str = "",
+        character_seed: int = 42,
+        character_lock: str = "",
     ) -> tuple[str, bool, str]:
         """Generate image, Vision-QA vs anchor; on fail redraw once (SPEC §4)."""
+        # Prepend locked appearance so free Pollinations stays on-character.
+        locked_prompt = (
+            f"{character_lock}. {image_prompt}" if character_lock else image_prompt
+        )
         path = await self.image.generate_to_path(
-            image_prompt,
+            locked_prompt,
             output_path,
             reference_image_path=reference_image_path,
             redraw_salt=redraw_salt or uuid4().hex[:8],
+            character_seed=character_seed,
+            character_lock=character_lock,
         )
         qa = await self.vision.critique(
             reference_image_path=reference_image_path,
             candidate_image_path=path,
-            scene_prompt=image_prompt,
+            scene_prompt=locked_prompt,
         )
         if qa.passed:
             return path, True, qa.feedback
 
-        # One automatic redraw only
+        # One automatic redraw only (same seed → consistent silhouette)
         path = await self.image.generate_to_path(
-            image_prompt,
+            locked_prompt,
             output_path,
             reference_image_path=reference_image_path,
             redraw_salt=f"redraw-{uuid4().hex[:8]}",
+            character_seed=character_seed,
+            character_lock=character_lock,
         )
         qa2 = await self.vision.critique(
             reference_image_path=reference_image_path,
             candidate_image_path=path,
-            scene_prompt=image_prompt,
+            scene_prompt=locked_prompt,
         )
         feedback = (
             f"First pass failed ({qa.feedback}); redraw → {qa2.feedback}"
@@ -192,6 +214,8 @@ class ArtDirectorAgent(GatewayBackedAgent):
                     ),
                 }
 
+        seed = self._seed(config, job_id)
+        lock = self._character_lock(config)
         assets: list[IllustrationAsset] = []
         for block in blocks:
             block_id = str(block["block_id"])
@@ -203,6 +227,8 @@ class ArtDirectorAgent(GatewayBackedAgent):
                 output_path=out,
                 reference_image_path=reference_image_path,
                 redraw_salt=block_id,
+                character_seed=seed,
+                character_lock=lock,
             )
             chapter_index = int(block.get("chapter_index") or 1)
             page_number = int(block.get("page_number") or chapter_index)
@@ -262,6 +288,8 @@ class ArtDirectorAgent(GatewayBackedAgent):
             output_path=out,
             reference_image_path=reference_image_path,
             redraw_salt=f"partial-{asset.asset_id}-{uuid4().hex[:8]}",
+            character_seed=self._seed(config, job_id),
+            character_lock=self._character_lock(config),
         )
         return IllustrationAsset(
             asset_id=asset.asset_id,

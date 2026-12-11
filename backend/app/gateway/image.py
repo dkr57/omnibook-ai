@@ -158,8 +158,9 @@ class MockImageProvider(ImageGenerationProvider):
 class PollinationsImageProvider(ImageGenerationProvider):
     """Zero-key cloud image generation via ``image.pollinations.ai``.
 
-    Character consistency is enforced by baking appearance traits into the
-    prompt (``character_lock`` / reference path basename). No local models.
+    Cross-page consistency:
+      1. Fixed ``character_seed`` per book (Pollinations ``seed=`` query)
+      2. Locked character appearance prepended to every prompt head
     """
 
     BASE_URL = "https://image.pollinations.ai/prompt"
@@ -169,7 +170,7 @@ class PollinationsImageProvider(ImageGenerationProvider):
         *,
         rate_limiter: Optional[RateLimiter] = None,
         width: int = 1024,
-        height: int = 768,
+        height: int = 1024,
     ) -> None:
         self.rate_limiter = rate_limiter or default_rate_limiter
         self.width = width
@@ -195,25 +196,39 @@ class PollinationsImageProvider(ImageGenerationProvider):
             or kwargs.get("character_description")
             or ""
         )
-        lock_bits = [str(character_lock).strip()] if character_lock else []
-        if reference_image_path:
-            lock_bits.append(
-                f"same character as locked reference sheet ({Path(reference_image_path).name})"
-            )
-        if negative_prompt:
-            lock_bits.append(f"avoid: {negative_prompt}")
+        seed = kwargs.get("character_seed")
+        if seed is None:
+            seed = kwargs.get("seed")
+        try:
+            seed_int = int(seed) if seed is not None else 42
+        except (TypeError, ValueError):
+            seed_int = 42
 
-        full_prompt = prompt.strip()
-        if lock_bits:
-            full_prompt = f"{full_prompt}. Character lock: {'; '.join(lock_bits)}"
+        # Force character lock at the HEAD of the prompt (SPEC visual consistency)
+        head_parts: list[str] = []
+        if character_lock:
+            head_parts.append(
+                f"Character Anchor (locked appearance): {str(character_lock).strip()}"
+            )
+        if reference_image_path:
+            head_parts.append(
+                "Match the locked character reference sheet silhouette, costume, and face"
+            )
+        head = ". ".join(head_parts)
+        body = prompt.strip()
+        if negative_prompt:
+            body = f"{body}. Avoid: {negative_prompt}"
+        full_prompt = f"{head}. Scene: {body}" if head else body
 
         url = (
             f"{self.BASE_URL}/{quote(full_prompt, safe='')}"
-            f"?width={self.width}&height={self.height}&nologo=true&enhance=true"
+            f"?width={self.width}&height={self.height}"
+            f"&nologo=true&enhance=true&seed={seed_int}"
         )
         self.calls.append(
             {
                 "prompt": full_prompt[:240],
+                "character_seed": seed_int,
                 "reference_image_path": reference_image_path,
                 "url_preview": url[:180],
             }

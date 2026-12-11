@@ -5,6 +5,7 @@ Zero local model weights. All structured outputs via ``generate_json``.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -15,6 +16,10 @@ from app.gateway.fixtures import fixture_for
 from app.rate_limiter import RateLimiter, default_rate_limiter
 
 logger = logging.getLogger(__name__)
+
+# Free-tier Gemini: retry transient 429/5xx without hammering RPM.
+_GEMINI_MAX_ATTEMPTS = 3
+_GEMINI_RETRY_BASE_SEC = 1.5
 
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
 
@@ -142,7 +147,6 @@ class GeminiLLMProvider(LLMProvider):
                 "GeminiLLMProvider: GEMINI_API_KEY is missing; use MockLLMProvider "
                 "or set USE_MOCK_AI=true"
             )
-        await self.rate_limiter.acquire()
         # Lazy import so environments without httpx still load the module.
         import httpx
 
@@ -157,19 +161,46 @@ class GeminiLLMProvider(LLMProvider):
                 "responseMimeType": "application/json",
             },
         }
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            resp = await client.post(
-                url,
-                params={"key": self.api_key},
-                json=body,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-        try:
-            text = data["candidates"][0]["content"]["parts"][0]["text"]
-        except (KeyError, IndexError, TypeError) as exc:
-            raise RuntimeError(f"Unexpected Gemini response shape: {data!r}") from exc
-        return extract_json_object(text)
+        last_exc: Exception | None = None
+        for attempt in range(1, _GEMINI_MAX_ATTEMPTS + 1):
+            await self.rate_limiter.acquire()
+            try:
+                async with httpx.AsyncClient(timeout=60.0) as client:
+                    resp = await client.post(
+                        url,
+                        params={"key": self.api_key},
+                        json=body,
+                    )
+                    if resp.status_code in {429, 500, 502, 503, 504}:
+                        raise httpx.HTTPStatusError(
+                            f"Gemini transient {resp.status_code}",
+                            request=resp.request,
+                            response=resp,
+                        )
+                    resp.raise_for_status()
+                    data = resp.json()
+                try:
+                    text = data["candidates"][0]["content"]["parts"][0]["text"]
+                except (KeyError, IndexError, TypeError) as exc:
+                    raise RuntimeError(
+                        f"Unexpected Gemini response shape: {data!r}"
+                    ) from exc
+                return extract_json_object(text)
+            except Exception as exc:  # noqa: BLE001 — retry then raise
+                last_exc = exc
+                if attempt >= _GEMINI_MAX_ATTEMPTS:
+                    break
+                delay = _GEMINI_RETRY_BASE_SEC * attempt
+                logger.warning(
+                    "Gemini attempt %s/%s failed (%s); retry in %.1fs",
+                    attempt,
+                    _GEMINI_MAX_ATTEMPTS,
+                    exc,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+        assert last_exc is not None
+        raise last_exc
 
 
 class OpenAICompatibleLLMProvider(LLMProvider):

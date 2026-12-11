@@ -14,7 +14,7 @@ export interface BookToolbarProps {
 
 export function BookToolbar({
   jobId,
-  modeBadge = "GRADED READER · CEFR B2 · 实测 Lexile —",
+  modeBadge = "学术双栏精读版 · CEFR B2 · 实测 Lexile —",
   vocabHighlight,
   onToggleVocab,
   onExportPdf,
