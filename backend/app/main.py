@@ -14,7 +14,8 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import router
 from app.config import get_settings
-from app.db import init_db
+from app.db import SessionLocal, init_db
+from app.services.demo_seed import seed_demo_books
 
 # Local defaults; production adds CORS_ORIGINS (comma-separated) from env.
 _DEFAULT_CORS = (
@@ -40,8 +41,10 @@ def _cors_origins() -> list[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize SQLite schema on startup (idempotent)."""
+    """Initialize SQLite schema + demo books on startup (idempotent)."""
     await init_db()
+    async with SessionLocal() as session:
+        await seed_demo_books(session)
     yield
 
 

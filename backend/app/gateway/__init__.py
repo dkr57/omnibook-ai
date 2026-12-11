@@ -15,6 +15,7 @@ from app.gateway.image import (
     CloudImageProviderStub,
     ImageGenerationProvider,
     MockImageProvider,
+    PollinationsImageProvider,
 )
 from app.gateway.llm import (
     GeminiLLMProvider,
@@ -43,6 +44,7 @@ __all__ = [
     "OpenAICompatibleLLMProvider",
     "ImageGenerationProvider",
     "MockImageProvider",
+    "PollinationsImageProvider",
     "CloudImageProviderStub",
     "VisionQAProvider",
     "MockVisionQAProvider",

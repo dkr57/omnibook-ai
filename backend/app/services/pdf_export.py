@@ -106,8 +106,15 @@ async def compile_pdf_with_playwright(
 
     output_pdf.parent.mkdir(parents=True, exist_ok=True)
 
+    # Free-tier Render (~512MB): avoid /dev/shm + GPU; single-process; always close.
+    launch_args = [
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--single-process",
+    ]
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+        browser = await p.chromium.launch(headless=True, args=launch_args)
         try:
             page = await browser.new_page()
             # file:// and http(s) both supported

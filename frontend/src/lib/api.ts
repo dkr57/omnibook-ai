@@ -40,11 +40,17 @@ import type {
   ParagraphRewriteResponse,
 } from "@/lib/types";
 
-const API_BASE =
+const API_BASE = (
   process.env.NEXT_PUBLIC_API_BASE ??
   process.env.NEXT_PUBLIC_API_URL ??
   process.env.NEXT_PUBLIC_API_BASE_URL ??
-  "http://localhost:8000";
+  "http://localhost:8000"
+).replace(/\/$/, "");
+
+/** Absolute API origin (no trailing slash). Always prefer this over relative `/books/...`. */
+export function getApiBase(): string {
+  return API_BASE;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -488,11 +494,24 @@ export const api = {
         `/api/books/${jobId}/export-pdf`,
         { method: "POST" },
       );
-      const pdf_url =
+      let pdf_url =
         res.pdf_url ??
         (res.pdf_path
           ? resolveAssetUrl(res.pdf_path, jobId, "output.pdf")
           : null);
+      // Never leave a same-origin relative `/books/...` — always absolute API.
+      if (pdf_url && pdf_url.startsWith("/books/")) {
+        pdf_url = `${API_BASE}${pdf_url}`;
+      }
+      if (pdf_url && pdf_url.startsWith("/print/")) {
+        // Frontend print route — keep relative for Next.js, mark soft fallback.
+        return {
+          ...res,
+          pdf_url,
+          offline: true,
+          message: res.message ?? "Opening browser print layout",
+        };
+      }
       return { ...res, pdf_url: pdf_url ?? res.pdf_url };
     } catch (err) {
       if (err instanceof ApiError || err instanceof TypeError) {
@@ -507,29 +526,76 @@ export const api = {
       throw err;
     }
   },
+
+  /**
+   * Wake a sleeping Render free-tier API. Resolves when /health returns ok,
+   * or rejects after timeout (caller shows friendly cold-start UI).
+   */
+  async wakeBackend(opts?: {
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  }): Promise<{ ok: boolean; cold: boolean; detail?: string }> {
+    const timeoutMs = opts?.timeoutMs ?? 90_000;
+    const started = Date.now();
+    let attempt = 0;
+    while (Date.now() - started < timeoutMs) {
+      if (opts?.signal?.aborted) {
+        return { ok: false, cold: true, detail: "aborted" };
+      }
+      attempt += 1;
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 12_000);
+        const res = await fetch(`${API_BASE}/health`, {
+          method: "GET",
+          cache: "no-store",
+          signal: opts?.signal ?? ctrl.signal,
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+          return {
+            ok: true,
+            cold: attempt > 1 || Date.now() - started > 3_000,
+            detail: `ready after ${attempt} attempt(s)`,
+          };
+        }
+      } catch {
+        // cold start / network — keep polling
+      }
+      await new Promise((r) => setTimeout(r, Math.min(2_000 + attempt * 500, 5_000)));
+    }
+    return { ok: false, cold: true, detail: "backend wake timed out" };
+  },
 };
 
-/** Map backend filesystem / relative paths to a browser-fetchable URL. */
+/**
+ * Map backend filesystem / relative paths to an absolute API URL.
+ * NEVER returns a bare `/books/...` relative path (breaks cross-origin Render).
+ */
 export function resolveAssetUrl(
   path: string | null | undefined,
   jobId: string,
   fallbackFile = "character_anchor.png",
-): string | null {
-  if (!path) {
+): string {
+  if (!path || path.startsWith("offline://")) {
     return `${API_BASE}/books/${jobId}/images/${fallbackFile}`;
   }
   if (/^https?:\/\//i.test(path) || path.startsWith("data:")) {
     return path;
   }
   const normalized = path.replace(/\\/g, "/");
+  // Absolute or relative filesystem paths that contain /books/{job}/...
   const booksIdx = normalized.lastIndexOf("/books/");
   if (booksIdx >= 0) {
     return `${API_BASE}${normalized.slice(booksIdx)}`;
   }
-  if (normalized.startsWith("/")) {
+  // Leading /books or /api already API-relative
+  if (normalized.startsWith("/books/") || normalized.startsWith("/api/")) {
     return `${API_BASE}${normalized}`;
   }
-  return `${API_BASE}/books/${jobId}/images/${fallbackFile}`;
+  // Bare filename under the job images dir
+  const file = normalized.split("/").pop() || fallbackFile;
+  return `${API_BASE}/books/${jobId}/images/${file}`;
 }
 
 /** Offline / demo SVG placeholder for the character reference sheet. */

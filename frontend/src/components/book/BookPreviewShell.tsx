@@ -117,25 +117,27 @@ export function BookPreviewShell({
 
   const onExportPdf = useCallback(async () => {
     setExporting(true);
+    const openPrintFallback = () => {
+      window.open(`/print/${jobId}`, "_blank", "noopener,noreferrer");
+    };
     try {
       const res = await api.exportPdf(jobId);
-      if (res.pdf_url) {
-        if (res.pdf_url.startsWith("http") || res.pdf_url.endsWith(".pdf")) {
-          window.open(res.pdf_url, "_blank", "noopener,noreferrer");
-        } else {
-          window.open(res.pdf_url, "_blank", "noopener,noreferrer");
-        }
+      const url = res.pdf_url ?? "";
+      const isRealPdf =
+        /^https?:\/\//i.test(url) &&
+        (url.includes("/books/") || url.endsWith(".pdf")) &&
+        !res.offline;
+      if (isRealPdf) {
+        window.open(url, "_blank", "noopener,noreferrer");
+        showToast("PDF 导出已启动");
       } else {
-        window.open(`/print/${jobId}`, "_blank", "noopener,noreferrer");
+        // Playwright OOM / API down / soft offline → browser print-to-PDF
+        openPrintFallback();
+        showToast("已打开打印页 — 可用浏览器「存储为 PDF」");
       }
-      showToast(
-        res.offline
-          ? "已打开打印布局（export-pdf API 不可用）"
-          : "PDF 导出已启动",
-      );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "导出失败");
-      window.open(`/print/${jobId}`, "_blank", "noopener,noreferrer");
+      showToast(err instanceof Error ? err.message : "导出失败，已打开打印页");
+      openPrintFallback();
     } finally {
       setExporting(false);
     }

@@ -118,7 +118,7 @@ class GeminiLLMProvider(LLMProvider):
         self,
         api_key: str,
         *,
-        model: str = "gemini-2.0-flash",
+        model: str = "gemini-2.5-flash",
         rate_limiter: Optional[RateLimiter] = None,
     ) -> None:
         self.api_key = (api_key or "").strip()

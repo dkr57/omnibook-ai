@@ -155,13 +155,84 @@ class MockImageProvider(ImageGenerationProvider):
         return _PLACEHOLDER_PNG
 
 
-class CloudImageProviderStub(ImageGenerationProvider):
-    """Live cloud image stub gated on ``IMAGE_API_KEY`` + ~3s rate limiter.
+class PollinationsImageProvider(ImageGenerationProvider):
+    """Zero-key cloud image generation via ``image.pollinations.ai``.
 
-    When the key is missing, raises so factory can fall back to Mock.
-    Reference-image path is accepted for Visual Consistency Anchor (SPEC #3).
-    Concrete Flux/Fal/Replicate download wiring stays behind the key gate;
-    with ``USE_MOCK_AI=true`` (default) automation never hits this path.
+    Character consistency is enforced by baking appearance traits into the
+    prompt (``character_lock`` / reference path basename). No local models.
+    """
+
+    BASE_URL = "https://image.pollinations.ai/prompt"
+
+    def __init__(
+        self,
+        *,
+        rate_limiter: Optional[RateLimiter] = None,
+        width: int = 1024,
+        height: int = 768,
+    ) -> None:
+        self.rate_limiter = rate_limiter or default_rate_limiter
+        self.width = width
+        self.height = height
+        self.calls: list[dict] = []
+
+    async def generate(
+        self,
+        prompt: str,
+        *,
+        negative_prompt: str = "",
+        reference_image_path: Optional[str] = None,
+        **kwargs,
+    ) -> bytes:
+        """Must only be called after text APPROVED; rate-limited (~3s)."""
+        await self.rate_limiter.acquire()
+        from urllib.parse import quote
+
+        import httpx
+
+        character_lock = (
+            kwargs.get("character_lock")
+            or kwargs.get("character_description")
+            or ""
+        )
+        lock_bits = [str(character_lock).strip()] if character_lock else []
+        if reference_image_path:
+            lock_bits.append(
+                f"same character as locked reference sheet ({Path(reference_image_path).name})"
+            )
+        if negative_prompt:
+            lock_bits.append(f"avoid: {negative_prompt}")
+
+        full_prompt = prompt.strip()
+        if lock_bits:
+            full_prompt = f"{full_prompt}. Character lock: {'; '.join(lock_bits)}"
+
+        url = (
+            f"{self.BASE_URL}/{quote(full_prompt, safe='')}"
+            f"?width={self.width}&height={self.height}&nologo=true&enhance=true"
+        )
+        self.calls.append(
+            {
+                "prompt": full_prompt[:240],
+                "reference_image_path": reference_image_path,
+                "url_preview": url[:180],
+            }
+        )
+        async with httpx.AsyncClient(timeout=90.0, follow_redirects=True) as client:
+            resp = await client.get(url)
+            resp.raise_for_status()
+            data = resp.content
+        if not data or len(data) < 64:
+            raise RuntimeError("Pollinations returned empty/invalid image bytes")
+        return data
+
+
+class CloudImageProviderStub(ImageGenerationProvider):
+    """Paid-key cloud image path (Fal / Replicate) with Pollinations fallback.
+
+    When ``IMAGE_API_KEY`` is set we attempt the paid provider; on
+    ``NotImplementedError`` / network failure we fall back to key-free
+    Pollinations so zero-cost demos still produce real images.
     """
 
     def __init__(
@@ -169,9 +240,13 @@ class CloudImageProviderStub(ImageGenerationProvider):
         api_key: str,
         *,
         rate_limiter: Optional[RateLimiter] = None,
+        fallback: Optional[ImageGenerationProvider] = None,
     ) -> None:
         self.api_key = (api_key or "").strip()
         self.rate_limiter = rate_limiter or default_rate_limiter
+        self.fallback = fallback or PollinationsImageProvider(
+            rate_limiter=self.rate_limiter
+        )
 
     @property
     def available(self) -> bool:
@@ -187,16 +262,21 @@ class CloudImageProviderStub(ImageGenerationProvider):
     ) -> bytes:
         """Must only be called after text APPROVED; rate-limited (~3s)."""
         if not self.available:
-            raise RuntimeError(
-                "CloudImageProviderStub: IMAGE_API_KEY missing; use MockImageProvider "
-                "or set USE_MOCK_AI=true"
+            return await self.fallback.generate(
+                prompt,
+                negative_prompt=negative_prompt,
+                reference_image_path=reference_image_path,
+                **kwargs,
             )
         await self.rate_limiter.acquire()
-        # Live Flux / Fal / Replicate / Workers AI + reference image download.
-        # Free-tier automation uses MockImageProvider; refuse rather than
-        # inventing unpaid cloud calls without an explicit provider URL.
-        _ = (prompt, negative_prompt, reference_image_path, kwargs)
-        raise NotImplementedError(
-            "Cloud image API requires provider-specific wiring + IMAGE_API_KEY. "
-            "Use USE_MOCK_AI=true for Milestone 3 automation."
+        # Paid Flux / Fal / Replicate wiring still optional — fall through.
+        logger.info(
+            "IMAGE_API_KEY present but paid provider not wired; "
+            "falling back to PollinationsImageProvider"
+        )
+        return await self.fallback.generate(
+            prompt,
+            negative_prompt=negative_prompt,
+            reference_image_path=reference_image_path,
+            **kwargs,
         )

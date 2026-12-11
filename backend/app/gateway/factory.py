@@ -11,6 +11,7 @@ from app.gateway.image import (
     CloudImageProviderStub,
     ImageGenerationProvider,
     MockImageProvider,
+    PollinationsImageProvider,
 )
 from app.gateway.llm import (
     GeminiLLMProvider,
@@ -100,18 +101,22 @@ def create_image_provider(
         logger.info("USE_MOCK_AI=true → MockImageProvider")
         return MockImageProvider(rate_limiter=None)
 
+    pollinations = PollinationsImageProvider(rate_limiter=limiter)
     if settings.image_api_key:
         stub = CloudImageProviderStub(
-            settings.image_api_key, rate_limiter=limiter
+            settings.image_api_key,
+            rate_limiter=limiter,
+            fallback=pollinations,
         )
-        if stub.available:
-            logger.info("Using CloudImageProviderStub (rate-limited ~3s)")
-            return stub
+        logger.info(
+            "Using CloudImageProviderStub → Pollinations fallback (rate-limited ~3s)"
+        )
+        return stub
 
-    logger.warning(
-        "USE_MOCK_AI=false but IMAGE_API_KEY missing; falling back to MockImageProvider"
+    logger.info(
+        "USE_MOCK_AI=false, no IMAGE_API_KEY → PollinationsImageProvider (free)"
     )
-    return MockImageProvider(rate_limiter=None)
+    return pollinations
 
 
 def create_vision_provider(
